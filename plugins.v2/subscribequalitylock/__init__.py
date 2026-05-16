@@ -20,15 +20,23 @@ EFFECT_PATTERN_HDR10PLUS = "HDR10\\+|HDR10Plus|HDR[\\s.]*10[\\s.]*\\+"
 EFFECT_PATTERN_HDR10 = "HDR10(?!\\s*\\+)(?!Plus)"
 EFFECT_PATTERN_HDR = "[\\s.]+HDR[\\s.]+|\\bHDR\\b"
 
+# Ordered from highest to lowest priority; used for inclusive pattern building
+EFFECT_PATTERNS_ORDERED = [
+    EFFECT_PATTERN_DV,
+    EFFECT_PATTERN_HDR10PLUS,
+    EFFECT_PATTERN_HDR10,
+    EFFECT_PATTERN_HDR,
+]
+
 
 class SubscribeQualityLock(_PluginBase):
     plugin_name = "电视剧订阅画质锁"
     plugin_desc = (
         "电视剧在下载到 4K/2160p 种子后，可按开关分别将订阅分辨率锁定为 4K、将订阅特效按"
-        "DV > HDR10+ > HDR10 > HDR 优先级写入（与订阅规则自动填充的特效正则风格一致）。"
+        "DV > HDR10+ > HDR10 > HDR 渐进式锁定（首次锁定包含所有更高优先级，后续下载自动收窄）。"
     )
     plugin_icon = "teamwork.png"
-    plugin_version = "2.0.0"
+    plugin_version = "2.1.0"
     plugin_author = "EkkoG"
     author_url = "https://github.com/EkkoG/MoviePilot-Plugins"
     plugin_config_prefix = "subscribequalitylock_"
@@ -124,6 +132,33 @@ class SubscribeQualityLock(_PluginBase):
         return None
 
     @staticmethod
+    def __build_inclusive_effect(single_pattern: str) -> str:
+        """
+        给定单级特效模式，返回包含该级别及所有更高优先级的组合正则。
+        HDR → DV|HDR10+|HDR10|HDR; DV → DV（已是最高，无需拓宽）。
+        确保更高品质资源仍能通过订阅过滤，后续下载可触发渐进升级。
+        """
+        try:
+            idx = EFFECT_PATTERNS_ORDERED.index(single_pattern)
+        except ValueError:
+            return single_pattern
+        return "|".join(EFFECT_PATTERNS_ORDERED[:idx + 1])
+
+    @staticmethod
+    def __effect_min_level(pattern: Optional[str]) -> int:
+        """
+        返回正则中最低优先级（最宽松）的特效等级索引。
+        0=DV（最严格）, 3=HDR（最宽松）, 999=未知/空。
+        """
+        if not pattern:
+            return 999
+        level = -1
+        for i, p in enumerate(EFFECT_PATTERNS_ORDERED):
+            if p in pattern:
+                level = i
+        return level if level >= 0 else 999
+
+    @staticmethod
     def __season_arg(download_history) -> Optional[int]:
         seasons = download_history.seasons
         if seasons and str(seasons).count("-") == 0:
@@ -209,8 +244,18 @@ class SubscribeQualityLock(_PluginBase):
             if self._lock_effect and target_effect:
                 if not (self._only_when_empty and getattr(subscribe, "effect", None)):
                     current_fx = getattr(subscribe, "effect", None) or ""
-                    if current_fx != target_effect:
-                        update_dict["effect"] = target_effect
+                    target_inclusive = self.__build_inclusive_effect(target_effect)
+                    cur_min = self.__effect_min_level(current_fx)
+                    try:
+                        new_level = EFFECT_PATTERNS_ORDERED.index(target_effect)
+                    except ValueError:
+                        new_level = 999
+                    if cur_min > new_level and current_fx != target_inclusive:
+                        update_dict["effect"] = target_inclusive
+                        logger.info(
+                            f"订阅画质锁：订阅「{subscribe.name}」特效渐进升级 "
+                            f"({current_fx or '空'} → {target_inclusive})"
+                        )
                 else:
                     logger.info(
                         f"订阅画质锁：订阅「{subscribe.name}」已设置特效，跳过特效（仅空缺时写入已开启）"
@@ -358,7 +403,8 @@ class SubscribeQualityLock(_PluginBase):
                                             "type": "info",
                                             "variant": "tonal",
                                             "text": "监听「下载添加」事件：仅处理电视剧；须先识别为 4K/2160p 才触发。"
-                                            "「锁定分辨率」「锁定特效」可分别关闭；开启项写入订阅时与 SubscribeGroup 正则风格一致。"
+                                            "「锁定分辨率」「锁定特效」可分别关闭；特效采用渐进式锁定：首次写入包含当前级别及所有更高级别"
+                                            "（如 HDR 同时匹配 DV/HDR10+/HDR10/HDR），后续下载到更高级别时自动收窄。"
                                             "「仅空缺时写入」对分辨率与特效分别判断。两项锁定均关闭时本插件不修改订阅。",
                                         },
                                     }
