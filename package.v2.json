@@ -1,4 +1,16 @@
 {
+  "TtlDebug": {
+    "name": "TTL调试",
+    "description": "一次性诊断：打印内存缓存 region 的定型 TTL（排查 MoviePilot per-key ttl 失效）。用完请禁用并卸载。",
+    "labels": "工具",
+    "version": "0.1.0",
+    "icon": "bug.png",
+    "author": "EkkoG",
+    "level": 1,
+    "history": {
+      "v0.1.0": "首次发布：打印所有缓存 region 的定型 TTL，重点输出 p115strmhelper_r302_cache"
+    }
+  },
   "SubscribeQualityLock": {
     "name": "电视剧订阅画质锁",
     "description": "电视剧：4K/2160p 下载后可分别锁定订阅分辨率与 HDR/DV 特效（独立开关）；支持仅空缺写入。",
