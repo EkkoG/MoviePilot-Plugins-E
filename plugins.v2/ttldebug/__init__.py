@@ -6,11 +6,11 @@ TTL调试(一次性诊断插件)
   建 region 级 TTLCache,导致 region 的 ttl 在首次写入时定型、之后所有
   per-key ttl 失效的问题。
 
-  启用后立即把所有 region 的 type/ttl/maxsize/size 写入日志,
-  并单独打印 p115strmhelper_r302_cache 的定型 ttl。
-
-  用完请禁用并卸载本插件。
+  打开「启用」开关并保存后立即把所有 region 的 type/ttl/maxsize/size 写入日志,
+  并单独打印 p115strmhelper_r302_cache 的定型 ttl。用完请关闭开关并卸载。
 """
+
+from typing import Any, Dict, List, Tuple
 
 from app.core.cache import MemoryBackend
 from app.log import logger
@@ -21,25 +21,33 @@ class TtlDebug(_PluginBase):
     plugin_name = "TTL调试"
     plugin_desc = "一次性诊断:打印内存缓存 region 的定型 TTL(排查 per-key ttl 失效)"
     plugin_icon = "bug.png"
-    plugin_version = "0.1.1"
+    plugin_version = "0.2.0"
     plugin_author = "EkkoG"
     author_url = "https://github.com/EkkoG/MoviePilot-Plugins"
     plugin_config_prefix = "ttldebug_"
     plugin_order = 99
     auth_level = 1
 
-    _enabled: bool = True
+    _enabled: bool = False
 
     def init_plugin(self, config: dict = None):
-        # 一次性诊断:插件加载即打印一次,无需开关
-        self._dump()
+        self._enabled = bool(config and config.get("enabled"))
+        if self._enabled:
+            self._dump()
 
     def get_state(self) -> bool:
-        return True
+        return bool(self._enabled)
 
     @staticmethod
     def stop_service():
         pass
+
+    @staticmethod
+    def get_command() -> List[Dict[str, Any]]:
+        return []
+
+    def get_api(self) -> List[Dict[str, Any]]:
+        return []
 
     @staticmethod
     def _dump():
@@ -86,13 +94,61 @@ class TtlDebug(_PluginBase):
         except Exception as e:  # noqa
             logger.exception(f"[ttl-debug] 执行失败: {e}")
 
-    def get_form(self):
-        return None, {}
-
-    def get_page(self):
+    def get_form(self) -> Tuple[List[dict], Dict[str, Any]]:
         return [
             {
-                "component": "div",
-                "text": "一次性诊断插件:加载时已打印 region TTL 到日志,用完请卸载。",
+                "component": "VForm",
+                "content": [
+                    {
+                        "component": "VRow",
+                        "content": [
+                            {
+                                "component": "VCol",
+                                "props": {"cols": 12, "md": 4},
+                                "content": [
+                                    {
+                                        "component": "VSwitch",
+                                        "props": {
+                                            "model": "enabled",
+                                            "label": "启用",
+                                        },
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "component": "VRow",
+                        "content": [
+                            {
+                                "component": "VCol",
+                                "props": {"cols": 12},
+                                "content": [
+                                    {
+                                        "component": "VAlert",
+                                        "props": {
+                                            "type": "info",
+                                            "variant": "tonal",
+                                            "text": "打开「启用」并保存后,立即把各缓存 region 的定型 TTL 写入日志"
+                                            "(搜索 ttl-debug)。看完请关闭开关并卸载本插件。",
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            }
+        ], {"enabled": False}
+
+    def get_page(self) -> List[dict]:
+        return [
+            {
+                "component": "VAlert",
+                "props": {
+                    "type": "info",
+                    "variant": "tonal",
+                    "text": "一次性诊断插件:打开「启用」开关并保存后,region TTL 会写入日志(搜索 ttl-debug)。",
+                },
             }
         ]
