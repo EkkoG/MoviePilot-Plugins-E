@@ -21,22 +21,21 @@ class TtlDebug(_PluginBase):
     plugin_name = "TTL调试"
     plugin_desc = "一次性诊断:打印内存缓存 region 的定型 TTL(排查 per-key ttl 失效)"
     plugin_icon = "bug.png"
-    plugin_version = "0.1.0"
+    plugin_version = "0.1.1"
     plugin_author = "EkkoG"
     author_url = "https://github.com/EkkoG/MoviePilot-Plugins"
     plugin_config_prefix = "ttldebug_"
     plugin_order = 99
     auth_level = 1
 
-    _enabled: bool = False
+    _enabled: bool = True
 
     def init_plugin(self, config: dict = None):
-        self._enabled = bool(config and config.get("enabled"))
-        if self._enabled:
-            self._dump()
+        # 一次性诊断:插件加载即打印一次,无需开关
+        self._dump()
 
     def get_state(self) -> bool:
-        return self._enabled
+        return True
 
     @staticmethod
     def stop_service():
@@ -88,31 +87,12 @@ class TtlDebug(_PluginBase):
             logger.exception(f"[ttl-debug] 执行失败: {e}")
 
     def get_form(self):
-        return [
-            {
-                "component": "VForm",
-                "content": [
-                    {
-                        "component": "VRow",
-                        "content": [
-                            {
-                                "component": "VCol",
-                                "props": {"cols": 12},
-                                "content": [
-                                    {
-                                        "component": "VSwitch",
-                                        "props": {
-                                            "model": "enabled",
-                                            "label": "启用(启用即打印一次,之后请禁用)",
-                                        },
-                                    }
-                                ],
-                            }
-                        ],
-                    }
-                ],
-            }
-        ], {"enabled": False}
+        return None, {}
 
     def get_page(self):
-        return None
+        return [
+            {
+                "component": "div",
+                "text": "一次性诊断插件:加载时已打印 region TTL 到日志,用完请卸载。",
+            }
+        ]
