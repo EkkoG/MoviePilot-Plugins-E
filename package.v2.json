@@ -3,11 +3,12 @@
     "name": "TTL调试",
     "description": "一次性诊断：打印内存缓存 region 的定型 TTL（排查 MoviePilot per-key ttl 失效）。用完请禁用并卸载。",
     "labels": "工具",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "icon": "bug.png",
     "author": "EkkoG",
     "level": 1,
     "history": {
+      "v0.3.1": "数据页新增「刷新并打印 TTL」按钮,点击即重新打印,无需反复开关",
       "v0.3.0": "适配 MP 缓存修复版(_MemoryTLRUCache/TLRUCache):打印每个 region 默认 ttl + 每个 key 的剩余存活时间",
       "v0.2.0": "加回标准「启用」开关:打开并保存后打印一次",
       "v0.1.1": "改为加载即打印,无需启用开关",

@@ -34,7 +34,7 @@ class TtlDebug(_PluginBase):
     plugin_name = "TTL调试"
     plugin_desc = "一次性诊断:打印内存缓存各 region 及每个 key 的 TTL(排查 per-key ttl)"
     plugin_icon = "bug.png"
-    plugin_version = "0.3.0"
+    plugin_version = "0.3.1"
     plugin_author = "EkkoG"
     author_url = "https://github.com/EkkoG/MoviePilot-Plugins"
     plugin_config_prefix = "ttldebug_"
@@ -62,7 +62,27 @@ class TtlDebug(_PluginBase):
         return []
 
     def get_api(self) -> List[Dict[str, Any]]:
-        return []
+        return [
+            {
+                "path": "/refresh",
+                "endpoint": self.refresh,
+                "auth": "bear",
+                "methods": ["POST"],
+                "summary": "重新打印缓存 TTL",
+                "description": "触发一次缓存 region 与 per-key TTL 的日志打印",
+            }
+        ]
+
+    def refresh(self) -> Dict[str, Any]:
+        """
+        刷新按钮回调:重新打印一次缓存 TTL 到日志
+        """
+        try:
+            self._dump()
+            return {"code": 0, "msg": "已打印,请到日志搜索 ttl-debug"}
+        except Exception as e:  # noqa
+            logger.exception(f"[ttl-debug] 刷新失败: {e}")
+            return {"code": 1, "msg": f"打印失败: {e}"}
 
     def _dump(self):
         try:
@@ -175,11 +195,37 @@ class TtlDebug(_PluginBase):
     def get_page(self) -> List[dict]:
         return [
             {
-                "component": "VAlert",
-                "props": {
-                    "type": "info",
-                    "variant": "tonal",
-                    "text": "一次性诊断插件:打开「启用」并保存后,region 与 per-key TTL 会写入日志(搜索 ttl-debug)。",
-                },
+                "component": "VCard",
+                "props": {"variant": "outlined"},
+                "content": [
+                    {
+                        "component": "VCardText",
+                        "props": {"class": "pa-6 d-flex flex-column align-center"},
+                        "content": [
+                            {
+                                "component": "VBtn",
+                                "props": {
+                                    "color": "primary",
+                                    "variant": "elevated",
+                                    "size": "large",
+                                    "prepend-icon": "mdi-refresh",
+                                    "class": "mb-3",
+                                },
+                                "text": "刷新并打印 TTL",
+                                "events": {
+                                    "click": {
+                                        "api": "plugin/TtlDebug/refresh",
+                                        "method": "post",
+                                    },
+                                },
+                            },
+                            {
+                                "component": "div",
+                                "props": {"class": "text-caption text-medium-emphasis"},
+                                "text": "点击后把各缓存 region 的默认 TTL 与每个 key 的剩余存活时间写入日志(搜索 ttl-debug)",
+                            },
+                        ],
+                    },
+                ],
             }
         ]
