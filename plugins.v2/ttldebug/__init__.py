@@ -2,14 +2,15 @@
 TTL调试(一次性诊断插件)
 
 用途:
-  验证 MoviePilot 内存缓存后端(app.core.cache.MemoryBackend)用 setdefault
-  建 region 级 TTLCache,导致 region 的 ttl 在首次写入时定型、之后所有
-  per-key ttl 失效的问题。
+  排查 / 验证 MoviePilot 内存缓存后端(app.core.cache.MemoryBackend)的 TTL 行为。
+  打印每个 region 的默认 ttl、缓存类型、maxsize、条目数;
+  对支持 per-key ttl 的 _MemoryTLRUCache(基于 cachetools.TLRUCache),
+  进一步打印每个 key 的过期时刻与剩余存活秒数。
 
-  打开「启用」开关并保存后立即把所有 region 的 type/ttl/maxsize/size 写入日志,
-  并单独打印 p115strmhelper_r302_cache 的定型 ttl。用完请关闭开关并卸载。
+  打开「启用」开关并保存后立即写入日志(搜索 ttl-debug)。用完请关闭并卸载。
 """
 
+import time
 from typing import Any, Dict, List, Tuple
 
 from app.core.cache import MemoryBackend
@@ -17,11 +18,23 @@ from app.log import logger
 from app.plugins import _PluginBase
 
 
+def _fmt_secs(secs) -> str:
+    if not isinstance(secs, (int, float)):
+        return "?"
+    if secs < 0:
+        return f"{secs:.0f}s(已过期)"
+    if secs < 3600:
+        return f"{secs:.0f}s"
+    if secs < 86400:
+        return f"{secs/3600:.2f}h"
+    return f"{secs/86400:.2f}d({secs/3600:.1f}h)"
+
+
 class TtlDebug(_PluginBase):
     plugin_name = "TTL调试"
-    plugin_desc = "一次性诊断:打印内存缓存 region 的定型 TTL(排查 per-key ttl 失效)"
+    plugin_desc = "一次性诊断:打印内存缓存各 region 及每个 key 的 TTL(排查 per-key ttl)"
     plugin_icon = "bug.png"
-    plugin_version = "0.2.0"
+    plugin_version = "0.3.0"
     plugin_author = "EkkoG"
     author_url = "https://github.com/EkkoG/MoviePilot-Plugins"
     plugin_config_prefix = "ttldebug_"
@@ -29,6 +42,8 @@ class TtlDebug(_PluginBase):
     auth_level = 1
 
     _enabled: bool = False
+    # 每个 region 最多打印多少个 key 的明细,防止刷屏
+    _max_keys_per_region: int = 50
 
     def init_plugin(self, config: dict = None):
         self._enabled = bool(config and config.get("enabled"))
@@ -49,50 +64,66 @@ class TtlDebug(_PluginBase):
     def get_api(self) -> List[Dict[str, Any]]:
         return []
 
-    @staticmethod
-    def _dump():
+    def _dump(self):
         try:
             caches = getattr(MemoryBackend, "_region_caches", None)
             if caches is None:
                 logger.error("[ttl-debug] MemoryBackend 没有 _region_caches 属性")
                 return
 
-            logger.error(f"[ttl-debug] 全部 regions({len(caches)}): {list(caches.keys())}")
+            logger.error(f"[ttl-debug] ===== 共 {len(caches)} 个 region =====")
 
             for region_name, rc in caches.items():
-                ttl = getattr(rc, "ttl", None)
-                maxsize = getattr(rc, "maxsize", None)
-                try:
-                    size = len(rc)
-                except Exception:  # noqa
-                    size = "?"
-                logger.error(
-                    f"[ttl-debug] region={region_name} type={type(rc).__name__} "
-                    f"ttl={ttl} maxsize={maxsize} size={size}"
-                )
+                self._dump_region(region_name, rc)
 
+            # 重点关注 115 r302 缓存
             target = caches.get("region:p115strmhelper_r302_cache")
             if target is None:
+                logger.error("[ttl-debug] 未找到 region:p115strmhelper_r302_cache")
+            else:
                 logger.error(
-                    "[ttl-debug] 未找到 region:p115strmhelper_r302_cache"
-                    "(可能尚未缓存任何 115 链,或缓存后端是 Redis 而非内存)"
+                    f"[ttl-debug] >>> p115strmhelper_r302_cache 默认 ttl = "
+                    f"{getattr(target, 'ttl', '?')} 秒 ≈ "
+                    f"{_fmt_secs(getattr(target, 'ttl', None))}"
                 )
-                return
-
-            ttl = getattr(target, "ttl", None)
-            human = f"{ttl / 3600:.2f} 小时" if isinstance(ttl, (int, float)) else "?"
-            logger.error(
-                f"[ttl-debug] >>> p115strmhelper_r302_cache 定型 ttl = {ttl} 秒 ≈ {human}"
-            )
-            if isinstance(ttl, (int, float)):
-                if ttl >= 365 * 24 * 3600:
-                    logger.error("[ttl-debug] >>> 结论:定型为 365 天(DEFAULT_CACHE_TTL 兜底),per-key ttl 失效")
-                elif ttl >= 24 * 3600:
-                    logger.error("[ttl-debug] >>> 结论:定型为超过一天的大值,per-key ttl 未生效")
-                else:
-                    logger.error("[ttl-debug] >>> 结论:定型值较小,需进一步核对 43h 命中原因")
         except Exception as e:  # noqa
             logger.exception(f"[ttl-debug] 执行失败: {e}")
+
+    def _dump_region(self, region_name: str, rc):
+        ctype = type(rc).__name__
+        default_ttl = getattr(rc, "ttl", None)
+        maxsize = getattr(rc, "maxsize", None)
+        try:
+            size = len(rc)
+        except Exception:  # noqa
+            size = "?"
+
+        logger.error(
+            f"[ttl-debug] region={region_name} type={ctype} "
+            f"默认ttl={default_ttl}({_fmt_secs(default_ttl)}) maxsize={maxsize} size={size}"
+        )
+
+        # 仅对支持 per-key ttl 的 TLRUCache 打印每个 key 的过期明细
+        items_map = getattr(rc, "_TLRUCache__items", None)
+        if not items_map:
+            if ctype != "LRUCache":
+                logger.error(f"[ttl-debug]   (无法读取 per-key 过期信息,type={ctype})")
+            return
+
+        now = time.monotonic()
+        logger.error(f"[ttl-debug]   per-key 明细(共 {len(items_map)} 条,最多列 {self._max_keys_per_region} 条):")
+        for idx, (key, item) in enumerate(items_map.items()):
+            if idx >= self._max_keys_per_region:
+                logger.error(f"[ttl-debug]   ... 其余 {len(items_map) - self._max_keys_per_region} 条省略")
+                break
+            expires = getattr(item, "expires", None)
+            removed = getattr(item, "removed", None)
+            remaining = (expires - now) if isinstance(expires, (int, float)) else None
+            key_disp = key if len(str(key)) <= 60 else str(key)[:57] + "..."
+            logger.error(
+                f"[ttl-debug]     key={key_disp} "
+                f"剩余={_fmt_secs(remaining)} expires={expires:.0f} removed={removed}"
+            )
 
     def get_form(self) -> Tuple[List[dict], Dict[str, Any]]:
         return [
@@ -129,8 +160,8 @@ class TtlDebug(_PluginBase):
                                         "props": {
                                             "type": "info",
                                             "variant": "tonal",
-                                            "text": "打开「启用」并保存后,立即把各缓存 region 的定型 TTL 写入日志"
-                                            "(搜索 ttl-debug)。看完请关闭开关并卸载本插件。",
+                                            "text": "打开「启用」并保存后,立即把各缓存 region 的默认 TTL 与"
+                                            "每个 key 的剩余存活时间写入日志(搜索 ttl-debug)。看完请关闭并卸载。",
                                         },
                                     }
                                 ],
@@ -148,7 +179,7 @@ class TtlDebug(_PluginBase):
                 "props": {
                     "type": "info",
                     "variant": "tonal",
-                    "text": "一次性诊断插件:打开「启用」开关并保存后,region TTL 会写入日志(搜索 ttl-debug)。",
+                    "text": "一次性诊断插件:打开「启用」并保存后,region 与 per-key TTL 会写入日志(搜索 ttl-debug)。",
                 },
             }
         ]
