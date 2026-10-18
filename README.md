@@ -1,6 +1,6 @@
 # MoviePilot-Plugins
 
-本仓库为 [MoviePilot](https://github.com/jxxghp/MoviePilot) 第三方插件集合（v2 插件目录结构）。
+本仓库为 [MoviePilot](https://github.com/jxxghp/MoviePilot) 第三方插件集合，同时提供 v2 与 v3 插件目录结构。
 
 **仓库地址：** [https://github.com/EkkoG/MoviePilot-Plugins](https://github.com/EkkoG/MoviePilot-Plugins)
 
@@ -8,19 +8,28 @@
 
 | 插件 ID | 说明 |
 |---------|------|
-| [SubscribeQualityLock](plugins.v2/subscribequalitylock/README.md) | 电视剧订阅画质锁：4K 分辨率 + HDR/DV 特效写入订阅规则 |
+| [SubscribeQualityLock v3](plugins.v3/subscribequalitylock/README.md) | 电视剧订阅画质锁：使用 v3 规范媒体身份与事务接口写入 4K/HDR/DV 订阅规则 |
+| [SubscribeQualityLock v2](plugins.v2/subscribequalitylock/README.md) | 电视剧订阅画质锁：4K 分辨率 + HDR/DV 特效写入订阅规则 |
+| TtlDebug v3 | TTL 调试：打印 v3 内存缓存 region 的默认 TTL 与单键剩余时间 |
 
-各插件的详细说明、安装与配置请查看对应目录内的 `README.md`。
+插件说明见上表及对应目录内已有的 `README.md`。
 
 ## 仓库结构
 
 ```
 LICENSE
 package.v2.json              # v2 插件市场清单（插件 ID → 版本、说明等）
+package.v3.json              # v3 插件市场清单
 plugins.v2/
   subscribequalitylock/
     README.md                  # 本插件说明
     __init__.py                # 插件入口
+plugins.v3/
+  subscribequalitylock/
+    README.md
+    __init__.py
+  ttldebug/
+    __init__.py
 ```
 
 ## 许可证
